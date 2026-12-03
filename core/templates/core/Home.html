@@ -1,4 +1,3 @@
-
 {% load static %}
 <!DOCTYPE html>
 <html lang="en">
@@ -805,8 +804,8 @@ a {
 
         {% else %}
 
-            <a href="{% url 'login' %}">Login</a>
             <a href="{% url 'register' %}" class="nav-btn">Sign Up</a>
+            <a href="{% url 'login' %}">Login</a>
 
         {% endif %}
 
@@ -847,12 +846,12 @@ a {
 
             {% else %}
 
-                <a href="{% url 'login' %}" class="btn btn-main">
-                    Login →
+                <a href="{% url 'register' %}" class="btn btn-main">
+                    Create Account →
                 </a>
 
-                <a href="{% url 'register' %}" class="btn btn-outline">
-                    Create Account
+                <a href="{% url 'login' %}" class="btn btn-outline">
+                    Login
                 </a>
 
             {% endif %}
@@ -1172,12 +1171,12 @@ a {
 
         {% else %}
 
-            <a href="{% url 'login' %}" class="btn">
-                Login
-            </a>
-
             <a href="{% url 'register' %}" class="btn">
                 Sign Up
+            </a>
+
+            <a href="{% url 'login' %}" class="btn">
+                Login
             </a>
 
         {% endif %}

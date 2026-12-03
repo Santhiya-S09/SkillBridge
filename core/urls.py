@@ -5,6 +5,17 @@ from . import views
 urlpatterns = [
     path('', views.home, name='home'),
     path('dashboard/', views.dashboard, name='dashboard'),
+path('profile/', views.student_profile, name='student_profile'),
+    path(
+    'upload-profile-image/',
+    views.upload_profile_image,
+    name='upload_profile_image'
+),
+path(
+    'edit-profile/',
+    views.edit_profile,
+    name='edit_profile'
+),
     path('register/', views.register, name='register'),
     path('login/', views.login, name='login'),
     path('logout/', views.logout, name='logout'),

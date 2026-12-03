@@ -1,4 +1,3 @@
-
 from django.shortcuts import render, redirect
 from django.contrib.auth.models import User
 from django.contrib.auth import authenticate, login as auth_login
@@ -6,6 +5,7 @@ from django.contrib import messages
 from django.contrib.auth import logout as auth_logout
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
+from django import forms
 from .models import (
     RoadmapProgress,
     SkillAssessment,
@@ -23,12 +23,182 @@ def logout(request):
     return redirect('home')
 
 
+@login_required(login_url='login')
 def dashboard(request):
-    if not request.user.is_authenticated:
-        return redirect('login')
 
-    return render(request, 'core/dashboard.html', {'user': request.user})
+    # Get Student Profile
+    student_profile, created = StudentProfile.objects.get_or_create(
+        user=request.user
+    )
 
+    # Latest Skill Assessment
+    latest_assessment = SkillAssessment.objects.filter(
+        user=request.user
+    ).order_by('-created_at').first()
+
+    if latest_assessment:
+        assessment_percentage = round(
+            (latest_assessment.average_score / 5) * 100
+        )
+    else:
+        assessment_percentage = 0
+
+    # Latest Learning Roadmap
+    latest_roadmap = RoadmapProgress.objects.filter(
+        user=request.user
+    ).order_by('-updated_at').first()
+
+    if latest_roadmap:
+        completed_count = len(latest_roadmap.completed_steps)
+        roadmap_percentage = round(
+            (min(completed_count, 5) / 5) * 100
+        )
+        roadmap_goal = latest_roadmap.career_goal
+    else:
+        roadmap_percentage = 0
+        roadmap_goal = ''
+
+    # Profile Completion
+    profile_fields = [
+        request.user.first_name,
+        request.user.email,
+        student_profile.phone_number,
+        student_profile.college_name,
+        student_profile.qualification,
+        student_profile.department,
+        student_profile.graduation_year,
+        student_profile.career_goal,
+        student_profile.current_skills,
+        student_profile.areas_of_interest,
+    ]
+
+    completed_profile_fields = sum(
+        bool(value and str(value).strip())
+        for value in profile_fields
+    )
+
+    profile_completion = round(
+        (completed_profile_fields / len(profile_fields)) * 100
+    )
+
+    # Dashboard Context
+    context = {
+        'user': request.user,
+        'student_profile': student_profile,
+        'assessment_percentage': assessment_percentage,
+        'roadmap_percentage': roadmap_percentage,
+        'roadmap_goal': roadmap_goal,
+        'profile_completion': profile_completion,
+    }
+
+    return render(request, 'core/dashboard.html', context)
+
+@login_required(login_url='login')
+def upload_profile_image(request):
+
+    if request.method == 'POST':
+        uploaded_image = request.FILES.get('profile_image')
+
+        if not uploaded_image:
+            messages.error(request, 'Please select an image.')
+            return redirect('dashboard')
+
+        if uploaded_image.size > 5 * 1024 * 1024:
+            messages.error(
+                request,
+                'Image size should be less than 5 MB.'
+            )
+            return redirect('dashboard')
+
+        try:
+            image_field = forms.ImageField()
+            validated_image = image_field.clean(uploaded_image)
+
+            profile, created = StudentProfile.objects.get_or_create(
+                user=request.user
+            )
+
+            profile.profile_image = validated_image
+            profile.save()
+
+            messages.success(
+                request,
+                'Profile image updated successfully!'
+            )
+
+        except forms.ValidationError:
+            messages.error(
+                request,
+                'Please upload a valid image file.'
+            )
+
+    return redirect('dashboard')
+
+@login_required(login_url='login')
+def edit_profile(request):
+
+    profile, created = StudentProfile.objects.get_or_create(
+        user=request.user
+    )
+
+    if request.method == 'POST':
+        name = request.POST.get('name', '').strip()
+        email = request.POST.get('email', '').strip()
+        phone_number = request.POST.get('phone_number', '').strip()
+        uploaded_image = request.FILES.get('profile_image')
+
+        if not name or not email or not phone_number:
+            messages.error(request, 'Please fill all profile details.')
+
+        elif not phone_number.isdigit() or len(phone_number) != 10:
+            messages.error(request, 'Enter a valid 10-digit phone number.')
+
+        elif User.objects.filter(email=email).exclude(
+            id=request.user.id
+        ).exists():
+            messages.error(request, 'This email is already registered.')
+
+        elif StudentProfile.objects.filter(
+            phone_number=phone_number
+        ).exclude(user=request.user).exists():
+            messages.error(request, 'This phone number is already registered.')
+
+        elif uploaded_image and uploaded_image.size > 5 * 1024 * 1024:
+            messages.error(request, 'Image size should be less than 5 MB.')
+
+        else:
+            try:
+                forms.EmailField().clean(email)
+
+                request.user.first_name = name
+                request.user.email = email
+                request.user.username = email
+                request.user.save()
+
+                profile.phone_number = phone_number
+
+                if uploaded_image:
+                    profile.profile_image = uploaded_image
+
+                if request.POST.get('remove_photo') == 'yes':
+                    if profile.profile_image:
+                        profile.profile_image.delete(save=False)
+                    profile.profile_image = None
+
+                profile.save()
+
+                messages.success(request, 'Profile updated successfully!')
+                return redirect('edit_profile')
+
+            except forms.ValidationError:
+                messages.error(request, 'Enter a valid email address.')
+
+    context = {
+        'user': request.user,
+        'student_profile': profile,
+    }
+
+    return render(request, 'core/edit_profile.html', context)
 
 def register(request):
     if request.method == 'POST':
@@ -73,14 +243,10 @@ def register(request):
 def login(request):
     if request.method == 'POST':
         email = request.POST.get('email', '').strip()
-        phone_number = request.POST.get('phone_number', '').strip()
         password = request.POST.get('password', '')
 
-        if not email or not phone_number or not password:
+        if not email or not password:
             messages.error(request, 'Please fill all fields.')
-
-        elif not phone_number.isdigit() or len(phone_number) != 10:
-            messages.error(request, 'Enter a valid 10-digit phone number.')
 
         else:
             user = authenticate(
@@ -92,39 +258,11 @@ def login(request):
             if user is None or user.is_superuser or user.is_staff:
                 messages.error(
                     request,
-                    'Invalid email, phone number or password.'
+                    'Invalid email or password.'
                 )
-
             else:
-                profile, created = StudentProfile.objects.get_or_create(
-                    user=user
-                )
-
-                if not profile.phone_number:
-                    phone_exists = StudentProfile.objects.filter(
-                        phone_number=phone_number
-                    ).exclude(user=user).exists()
-
-                    if phone_exists:
-                        messages.error(
-                            request,
-                            'This phone number is already registered.'
-                        )
-                    else:
-                        profile.phone_number = phone_number
-                        profile.save()
-                        auth_login(request, user)
-                        return redirect('dashboard')
-
-                elif profile.phone_number == phone_number:
-                    auth_login(request, user)
-                    return redirect('dashboard')
-
-                else:
-                    messages.error(
-                        request,
-                        'Phone number does not match.'
-                    )
+                auth_login(request, user)
+                return redirect('dashboard')
 
     return render(request, 'core/login.html')
 
@@ -2295,3 +2433,104 @@ def admin_dashboard(request):
 def admin_logout(request):
     auth_logout(request)
     return redirect('admin_login')
+@login_required(login_url='login')
+def student_profile(request):
+    profile, created = StudentProfile.objects.get_or_create(
+        user=request.user
+    )
+
+    if request.method == 'POST':
+
+        name = request.POST.get('name', '').strip()
+        email = request.POST.get('email', '').strip()
+        phone = request.POST.get('phone_number', '').strip()
+
+        college = request.POST.get('college_name', '').strip()
+        qualification = request.POST.get('qualification', '').strip()
+        department = request.POST.get('department', '').strip()
+        graduation_year = request.POST.get('graduation_year', '').strip()
+
+        career_goal = request.POST.get('career_goal', '').strip()
+        current_skills = request.POST.get('current_skills', '').strip()
+        interests = request.POST.get('areas_of_interest', '').strip()
+
+        if not name or not email or not phone:
+            messages.error(request, 'Please fill all personal details.')
+
+        elif not phone.isdigit() or len(phone) != 10:
+            messages.error(request, 'Enter a valid 10-digit phone number.')
+
+        elif StudentProfile.objects.filter(
+            phone_number=phone
+        ).exclude(user=request.user).exists():
+            messages.error(request, 'Phone number already registered.')
+
+        elif User.objects.filter(
+            email=email
+        ).exclude(id=request.user.id).exists():
+            messages.error(request, 'Email address already registered.')
+
+        else:
+            try:
+                forms.EmailField().clean(email)
+
+                image = request.FILES.get('profile_image')
+
+                if image and image.size > 5 * 1024 * 1024:
+                    messages.error(request, 'Image size must be below 5 MB.')
+                    return redirect('student_profile')
+
+                if image:
+                    forms.ImageField().clean(image)
+                    profile.profile_image = image
+
+                if request.POST.get('remove_photo') == 'yes':
+                    if profile.profile_image:
+                        profile.profile_image.delete(save=False)
+                    profile.profile_image = None
+
+                request.user.first_name = name
+                request.user.email = email
+                request.user.username = email
+                request.user.save()
+
+                profile.phone_number = phone
+                profile.college_name = college
+                profile.qualification = qualification
+                profile.department = department
+                profile.graduation_year = graduation_year
+                profile.career_goal = career_goal
+                profile.current_skills = current_skills
+                profile.areas_of_interest = interests
+
+                profile.save()
+
+                messages.success(request, 'Profile updated successfully!')
+                return redirect('student_profile')
+
+            except forms.ValidationError:
+                messages.error(request, 'Please enter a valid email address.')
+
+    fields = [
+        request.user.first_name,
+        request.user.email,
+        profile.phone_number,
+        profile.college_name,
+        profile.qualification,
+        profile.department,
+        profile.graduation_year,
+        profile.career_goal,
+        profile.current_skills,
+        profile.areas_of_interest,
+    ]
+
+    completed_fields = sum(bool(value) for value in fields)
+    completion_percentage = int((completed_fields / len(fields)) * 100)
+
+    context = {
+        'profile': profile,
+        'completion_percentage': completion_percentage,
+        'profile_completed': completion_percentage == 100,
+    }
+
+    return render(request, 'core/profile.html', context)
